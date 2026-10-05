@@ -19,9 +19,9 @@ Ubisoft+ appears only when **Region = US** and **Language = en-US**. Other Ubiso
 
 ## Get started
 
-This project is not yet in Playnite's add-on browser. Build a `.pext` package from source using [Build and package from source](#build-and-package-from-source), or use a package you already have.
+Download the `.pext` installer attached to the [latest GitHub release](https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/releases/latest). You do not need to build from source. This project is not yet in Playnite's add-on browser.
 
-1. Open the `.pext` file with Playnite, confirm installation, and restart Playnite.
+1. Open the downloaded `.pext` file with Playnite, confirm installation, and restart Playnite.
 2. Open **Add-ons > Extension settings > Libraries > Subscription Libraries**.
 3. Leave Game Pass enabled. Choose your plan, the PC/Xbox games to show, and an Xbox generation if your view includes console games. Choose a region and language if the defaults do not fit you, then save.
 4. To add Ubisoft+ PC, use US/en-US, enable it in the same settings page, and choose Classics or Premium. Save, then run **Update Game Library** for **Subscription Libraries**.
