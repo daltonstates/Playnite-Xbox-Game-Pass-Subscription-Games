@@ -26,6 +26,8 @@ The URI shapes follow [Microsoft's Xbox app and Store product-page guidance](htt
 
 The plugin never edits, merges, or removes records owned by Steam, Epic, GOG, Amazon, Xbox, or another integration. It also respects Playnite's import-exclusion list so a user-deleted subscription record is not recreated automatically. When a catalog is stale or served as a network-failure fallback, reconciliation only marks its own entries as unverified; it does not import, hide, restore, or delete anything.
 
+Amazon Luna uses `sub:amazon-luna:<product ID>` and falls back to `sub:amazon-luna:slug:<slug>` for game URLs without a product ID. The US/en-US provider checks game URLs against the public sitemap and each page’s structured metadata. Cloud entries use a Playnite URL action and the Amazon Luna platform. Luna and Ubisoft+ share the preview and update logic, with separate ID prefixes and cache keys.
+
 Ubisoft+ PC uses provider ID `ubisoft-plus-pc` and Playnite game IDs `sub:ubisoft-plus-pc:<Ubisoft product ID>`. Game Pass reconciliation ignores all `sub:` IDs, while the Ubisoft+ reconciler touches only its own prefix. Its US/en-US provider reads the official Ubisoft+ page for the public Algolia search configuration, then requires one complete search page whose returned hit count equals the reported count. It accepts only available PC games with explicit Classics or Premium labels, a stable product ID, and a Ubisoft Store product link. DLC, preorders, and unlabeled products are excluded. Previously active products that lose plan labels make the refresh unverified instead of triggering cleanup. Other regions and console catalogs remain unavailable until independently verified.
 
 ## Matching

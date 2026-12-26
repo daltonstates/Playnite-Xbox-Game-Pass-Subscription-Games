@@ -124,11 +124,9 @@ The [Epic EA Play Included Games list](https://store.epicgames.com/subscription-
 
 ## Amazon Luna investigation
 
-Amazon's current public pages and Luna terms confirm that Prime/Luna Standard provides a rotating subscription catalog and that Luna Premium has an expanded catalog. No stable, documented, unauthenticated catalog API was found that distinguishes the current Standard/Prime and Premium entitlements by region.
+The public [US sitemap](https://luna.amazon.com/sitemap.xml) exposed 105 distinct game pages during the 1.5.0 live check. Each returned schema.org VideoGame data with a matching URL, a title and an Open Graph image. The public browse page alone returned an application shell. The provider checks all sitemap game pages and rejects a failed or mismatched page to protect the previous catalog. Public listings can be incomplete and do not establish plan membership or personal access.
 
-The interactive Luna experience may require Amazon session state. An unauthenticated 2026-09-17 fetch of its public browse page did not include a usable game list. Reusing private browser tokens would violate this project's privacy constraints. No Luna cloud provider is shipped without a verified complete source for current tier and regional membership.
-
-[Amazon's September 2026 content update](https://www.amazongamestudios.com/en-us/news/articles/luna-september-2026) separately names downloadable PC games that Prime members can claim, including their dates and stores. The active [MercuryBot Luna source](https://github.com/5okin/MercuryBot/blob/main/stores/luna.py) also queries Amazon's `FREE_GAMES` collection, but obtains a browser session and CSRF token first. These promotions are different from the Luna Standard and Premium cloud libraries: after a claim, the game belongs to the relevant store account. Luna cloud and Prime claims are not listed in settings.
+[Amazon's September 2026 content update](https://www.amazongamestudios.com/en-us/news/articles/luna-september-2026) separately names downloadable PC games that Prime members can claim, including their dates and stores. The active [MercuryBot Luna source](https://github.com/5okin/MercuryBot/blob/main/stores/luna.py) also queries Amazon's `FREE_GAMES` collection, but obtains a browser session and CSRF token first. These promotions are different from the Luna Standard and Premium cloud libraries: after a claim, the game belongs to the relevant store account. The cloud import excludes downloadable Prime claims.
 
 Relevant official references:
 

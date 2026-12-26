@@ -12,11 +12,11 @@
                        FontSize="20"
                        FontWeight="SemiBold"
                        Margin="0,0,0,4" />
-            <TextBlock Text="Import temporary subscription access as separate Playnite library entries. No store sign-in is required by this extension."
+            <TextBlock Text="Import public catalogs as separate Playnite entries. You can browse them without signing in."
                        TextWrapping="Wrap"
                        Margin="0,0,0,16" />
 
-            <TextBlock Text="Choose your Game Pass plan and PC/Xbox view, and optionally a Ubisoft+ PC plan. Entries outside your selection can be marked, hidden, or cleaned up. This does not verify your personal subscription."
+            <TextBlock Text="Choose the catalogs to display and the plans you use. Select US and en-US to show Amazon Luna and Ubisoft+ PC."
                        TextWrapping="Wrap"
                        Margin="0,0,0,14" />
 
@@ -53,6 +53,19 @@
                                        Margin="12,4,0,0" TextWrapping="Wrap"
                                        MaxWidth="350" />
                         </StackPanel>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding LunaRegionVisibility}">
+                        <CheckBox Content="Amazon Luna (cloud gaming)"
+                                  IsChecked="{Binding Settings.LunaEnabled}"
+                                  FontWeight="SemiBold" Margin="0,14,0,0" />
+                        <TextBlock Text="Includes public US listings across plans. Play opens the game in your browser, where Amazon checks access. Playnite marks these games as installed to enable Play."
+                                   TextWrapping="Wrap" Margin="22,5,0,6" />
+                        <TextBlock Text="{Binding LunaSynchronizationDisplay}" Margin="22,0,0,3" />
+                        <TextBlock Text="{Binding Settings.LastLunaError}" TextWrapping="Wrap" Margin="22,0,0,7" />
+                        <Button Content="Refresh and Apply Amazon Luna..."
+                                Command="{Binding RefreshLunaNowCommand}"
+                                HorizontalAlignment="Left" Padding="10,4" Margin="22,0,0,0" />
+                        <TextBlock Text="{Binding LunaRefreshStatus}" Margin="22,4,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>
             </GroupBox>

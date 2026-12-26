@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Newtonsoft.Json;
+using SubscriptionLibraries.Core.Providers;
 using SubscriptionLibraries.Core.Providers.GamePass;
 using SubscriptionLibraries.Core.Providers.UbisoftPlus;
 using SubscriptionLibraries.Core.Services;
@@ -19,7 +20,8 @@ internal static class Program
         try
         {
             var ubisoftUs = args.Length == 1 && args[0] == "--ubisoft-us";
-            var command = ubisoftUs ? null : CommandLineOptions.Parse(args);
+            var luna = args.Length == 1 && args[0] == "--luna";
+            var command = ubisoftUs || luna ? null : CommandLineOptions.Parse(args);
             using var cancellation = new CancellationTokenSource();
             Console.CancelKeyPress += (_, eventArgs) =>
             {
@@ -35,6 +37,13 @@ internal static class Program
                 new ProductInfoHeaderValue("SubscriptionLibraries.CatalogTool", "1.0"));
             var logger = new ConsoleSubscriptionLogger();
             var transport = new HttpClientService(httpClient, logger);
+            if (luna)
+            {
+                var games = await new LunaProvider(transport).GetGamesAsync(cancellation.Token);
+                Console.WriteLine($"Amazon Luna: {games.Count} public game pages, " +
+                    $"{games.Count(game => game.ImageUri != null)} images.");
+                return 0;
+            }
             if (ubisoftUs)
             {
                 var snapshot = await new UbisoftPlusProvider(transport)
@@ -192,6 +201,7 @@ internal static class Program
 
     private static void PrintHelp()
     {
+        Console.WriteLine("  --luna                Check Amazon Luna's public game pages");
         Console.WriteLine("  --ubisoft-us          Check the verified US/en-US Ubisoft+ PC catalog");
         Console.WriteLine("Fetch and diagnose the live Game Pass plan and platform catalogs.");
         Console.WriteLine();

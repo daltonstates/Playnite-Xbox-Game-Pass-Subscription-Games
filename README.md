@@ -1,6 +1,6 @@
 # Subscription Libraries for Playnite
 
-**Browse Game Pass and Ubisoft+ PC catalogs beside the games you own in Playnite.** Choose your plan and update your library. The extension adds separate, clearly labeled catalog entries for subscription discovery.
+**Browse Game Pass, Ubisoft+ PC, and Amazon Luna games beside the games you own in Playnite.** Choose your plan and update your library. The extension adds separate, clearly labeled catalog entries for subscription discovery.
 
 These entries represent **regional catalog availability**, not games you own or proof that your account can play them. The extension does not sign in to a store, download or track installed games, or change records from your other Playnite libraries.
 
@@ -10,12 +10,13 @@ For example, if you own a game on Steam and it also appears in Game Pass, Playni
 
 - Imports PC and Xbox console Game Pass catalog games as separate, uninstalled entries with a **Game Pass** source, subscription tags, a Microsoft Store link, and available artwork and metadata.
 - Optionally imports the verified US/en-US **Ubisoft+ PC** catalog with separate Classics and Premium selection. It excludes products without a clear tier, DLC, preorders, and unavailable products.
+- Imports public Amazon Luna game pages with a browser Play action, descriptions and available artwork.
 - Lets you choose a plan, PC or Xbox platforms, Xbox One or Series X|S generations, and a region. The default for new settings is **Xbox Game Pass Ultimate / PC games / United States**.
 - Marks games that are leaving soon, have left the catalog, or no longer match your selected view. Newly detected additions can receive a temporary **Recently Added to Game Pass** tag.
 - Offers a **Show active subscription games** menu filter, a per-game **Check Game Pass availability** action, and provider-specific **Refresh and Apply** actions that preview library changes.
 - Opens an eligible PC game's product page from Playnite's **Install** button or right-click menu. Choose the Xbox app (default) or Microsoft Store once in settings, then choose **Install** in that app.
 
-Ubisoft+ appears only when **Region = US** and **Language = en-US**. Other Ubisoft+ regions, EA Play storefronts, and Luna remain absent until their full catalogs and product links can be verified. Selecting **All catalogs** is useful for discovery, but it ignores plan membership and does not describe what your own subscription grants.
+Ubisoft+ and Amazon Luna appear when **Region = US** and **Language = en-US**. Selecting **All catalogs** shows games across plans.
 
 ## Get started
 
@@ -25,6 +26,15 @@ Download the `.pext` installer attached to the [latest GitHub release](https://g
 2. Open **Add-ons > Extension settings > Libraries > Subscription Libraries**.
 3. Leave Game Pass enabled. Choose your plan, the PC/Xbox games to show, and an Xbox generation if your view includes console games. Choose a region and language if the defaults do not fit you, then save.
 4. To add Ubisoft+ PC, use US/en-US, enable it in the same settings page, and choose Classics or Premium. Save, then run **Update Game Library** for **Subscription Libraries**.
+5. For cloud games, select US/en-US and enable **Amazon Luna (cloud gaming)**. Choose **Refresh and Apply Amazon Luna...** to preview the import, then confirm. You can enable Luna on its own.
+
+## Play Amazon Luna games
+
+Filter by **Source > Amazon Luna** and select **Play**. Playnite opens the game's page in your default browser. Sign in to Amazon there and start the stream. Playnite marks cloud entries as installed so the Play button is available. The default cleanup policy hides those entries when their pages leave the index.
+
+The extension reads [Amazon's US sitemap](https://luna.amazon.com/sitemap.xml) and checks each listed game page for a matching title and URL. The first refresh can take a minute. The index can omit titles and include games outside your plan. Amazon checks your access when you open a game. Personal favorites, plan filters and downloadable Prime claims are outside this import.
+
+## Choose a Game Pass view
 
 Your plan and platform choices are independent. **PC Game Pass + Xbox-only** and **legacy Xbox Game Pass for Console + PC-only** produce empty views. The settings page points out these combinations and disables the Xbox generation control when it cannot affect the view.
 
@@ -126,6 +136,8 @@ dotnet run --project .\SubscriptionLibraries.CatalogTool -- --region US --langua
 ```
 
 Run it with `--help` for plan, platform, Xbox generation, rejected-product, JSON output, and advanced catalog ID options. The output includes selected-view counts, platform evidence, and missing metadata; live numbers change over time.
+
+Run `dotnet run --project .\SubscriptionLibraries.CatalogTool -- --luna` to check the public Luna game pages and count titles with artwork.
 
 For the verified Ubisoft+ PC feed, run `dotnet run --project .\SubscriptionLibraries.CatalogTool -- --ubisoft-us`. It checks full source pagination and reports the accepted Classics and Premium counts without changing Playnite.
 

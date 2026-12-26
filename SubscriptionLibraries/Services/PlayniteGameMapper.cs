@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Playnite.SDK.Models;
 using SubscriptionLibraries.Core.Models;
+using SubscriptionLibraries.Core.Providers;
 using SubscriptionLibraries.Core.Providers.GamePass;
 using SubscriptionLibraries.Core.Providers.UbisoftPlus;
 
@@ -33,12 +34,18 @@ internal static class PlayniteGameMapper
             throw new ArgumentNullException(nameof(game));
         }
 
+        var isLuna = game.ProviderId == LunaProvider.ProviderId;
+        if (isLuna && !LunaProvider.IsGamePage(game.StoreUri, game.ProviderGameId))
+        {
+            throw new ArgumentException("Invalid Amazon Luna game link.", nameof(game));
+        }
+
         var metadata = new GameMetadata
         {
             GameId = game.ProviderGameId,
             Name = game.Name,
             Description = game.Description,
-            IsInstalled = false,
+            IsInstalled = isLuna,
             Source = new MetadataNameProperty(game.ProviderName),
             Platforms = GetPlatformProperties(game),
             Tags = (verified ? GetActiveTagNames(game, now) : GetUnverifiedTagNames(game))
@@ -55,9 +62,18 @@ internal static class PlayniteGameMapper
         {
             metadata.Links = new List<Link>
             {
-                new(game.ProviderId == UbisoftPlusProvider.ProviderId
-                    ? "Ubisoft Store" : "Microsoft Store", game.StoreUri.AbsoluteUri)
+                new(game.ProviderId switch
+                {
+                    LunaProvider.ProviderId => LunaProvider.ProviderName,
+                    UbisoftPlusProvider.ProviderId => "Ubisoft Store",
+                    _ => "Microsoft Store"
+                }, game.StoreUri.AbsoluteUri)
             };
+        }
+
+        if (isLuna && game.StoreUri is not null)
+        {
+            metadata.GameActions = new List<GameAction> { CreateLunaAction(game.StoreUri) };
         }
 
         if (catalogTimestamp is DateTimeOffset timestamp)
@@ -81,6 +97,16 @@ internal static class PlayniteGameMapper
         return metadata;
     }
 
+    internal const string LunaActionName = "Open in Amazon Luna";
+
+    private static GameAction CreateLunaAction(Uri page) => new()
+    {
+        Name = LunaActionName,
+        Type = GameActionType.URL,
+        Path = page.AbsoluteUri,
+        IsPlayAction = true
+    };
+
     public static IReadOnlyCollection<string> GetActiveTagNames(
         SubscriptionGame game,
         DateTimeOffset now)
@@ -88,6 +114,11 @@ internal static class PlayniteGameMapper
         if (game is null)
         {
             throw new ArgumentNullException(nameof(game));
+        }
+
+        if (game.ProviderId == LunaProvider.ProviderId)
+        {
+            return new[] { GetSubscriptionTag(game.ProviderName), ActiveAccessTag, "Cloud gaming" };
         }
 
         if (game.ProviderId == UbisoftPlusProvider.ProviderId)
@@ -145,9 +176,12 @@ internal static class PlayniteGameMapper
     public static Link CreateVerificationLink(DateTimeOffset timestamp,
         string providerId = GamePassConstants.ProviderId) => new(
         VerifiedLinkPrefix + timestamp.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'"),
-        providerId == UbisoftPlusProvider.ProviderId
-            ? "https://store.ubisoft.com/us/ubisoftplus/games?lang=en_US"
-            : "https://www.xbox.com/xbox-game-pass/games");
+        providerId switch
+        {
+            LunaProvider.ProviderId => LunaProvider.Sitemap,
+            UbisoftPlusProvider.ProviderId => "https://store.ubisoft.com/us/ubisoftplus/games?lang=en_US",
+            _ => "https://www.xbox.com/xbox-game-pass/games"
+        });
 
     public static IReadOnlyCollection<string> GetRemovedTagNames(string providerName) =>
         new[]
@@ -177,7 +211,12 @@ internal static class PlayniteGameMapper
     }
 
     public static IReadOnlyCollection<string> GetManagedTagNames(string providerName) =>
-        string.Equals(providerName, UbisoftPlusProvider.ProviderName,
+        providerName == LunaProvider.ProviderName
+            ? GetRemovedTagNames(providerName).Concat(new[]
+            {
+                ActiveAccessTag, UnverifiedAccessTag, HiddenBySelectionTag, "Cloud gaming"
+            }).ToArray()
+            : string.Equals(providerName, UbisoftPlusProvider.ProviderName,
             StringComparison.OrdinalIgnoreCase)
             ? new[]
             {
@@ -259,6 +298,10 @@ internal static class PlayniteGameMapper
     internal static HashSet<MetadataProperty> GetPlatformProperties(SubscriptionGame game)
     {
         var platforms = new HashSet<MetadataProperty>();
+        if ((game.AccessPlatforms & SubscriptionPlatforms.Cloud) != 0)
+        {
+            platforms.Add(new MetadataNameProperty(LunaProvider.ProviderName));
+        }
         if ((game.AccessPlatforms & SubscriptionPlatforms.WindowsPc) != 0)
         {
             platforms.Add(new MetadataSpecProperty("pc_windows"));

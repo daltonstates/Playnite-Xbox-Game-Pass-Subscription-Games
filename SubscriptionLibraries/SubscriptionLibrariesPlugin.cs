@@ -14,6 +14,7 @@ using Playnite.SDK;
 using Playnite.SDK.Data;
 using Playnite.SDK.Models;
 using Playnite.SDK.Plugins;
+using SubscriptionLibraries.Core.Providers;
 using SubscriptionLibraries.Core.Providers.GamePass;
 using SubscriptionLibraries.Core.Providers.UbisoftPlus;
 using SubscriptionLibraries.Core.Models;
@@ -30,7 +31,10 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
     private readonly SubscriptionSyncService syncService;
     private readonly SemaphoreSlim synchronizationLock = new(1, 1);
     private readonly PlayniteLibraryReconciler libraryReconciler;
-    private readonly ProviderLibraryReconciler providerReconciler;
+    private readonly UbisoftPlusProvider ubisoft;
+    private readonly LunaProvider luna;
+    private readonly ProviderLibraryReconciler ubisoftReconciler;
+    private readonly ProviderLibraryReconciler lunaReconciler;
     private readonly PlayniteSubscriptionLogger subscriptionLogger;
     private readonly SubscriptionLibrariesSettingsViewModel settingsViewModel;
 
@@ -55,7 +59,12 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
         syncService = new SubscriptionSyncService(cacheService, subscriptionLogger);
         settingsViewModel = new SubscriptionLibrariesSettingsViewModel(this);
         libraryReconciler = new PlayniteLibraryReconciler(api, this, Logger);
-        providerReconciler = new ProviderLibraryReconciler(api, this, Logger);
+        ubisoft = new UbisoftPlusProvider(httpClientService);
+        luna = new LunaProvider(httpClientService);
+        ubisoftReconciler = new ProviderLibraryReconciler(api, this, Logger,
+            ubisoft, UbisoftPlusProvider.GameIdPrefix, "Ubisoft Store");
+        lunaReconciler = new ProviderLibraryReconciler(api, this, Logger,
+            luna, LunaProvider.GameIdPrefix, LunaProvider.ProviderName);
 
         Properties = new LibraryPluginProperties
         {
@@ -85,17 +94,45 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
                 Action = async _ => await RefreshAndApplyFromMenuAsync()
             };
         }
-        if (settingsViewModel.Settings.UbisoftPlusEnabled &&
-            UbisoftPlusProvider.Supports(settingsViewModel.Settings.Region,
-                settingsViewModel.Settings.Language))
+        foreach (var provider in AdditionalProviders(settingsViewModel.Settings))
         {
             yield return new MainMenuItem
             {
-                Description = "Refresh and apply Ubisoft+ PC catalog...",
+                Description = $"Refresh and apply {provider.Name} catalog...",
                 MenuSection = "@Subscription Libraries",
-                Action = async _ => await RefreshUbisoftFromMenuAsync()
+                Action = async _ => await RefreshProviderFromMenuAsync(provider)
             };
         }
+    }
+
+    private IEnumerable<ISubscriptionProvider> AdditionalProviders(SubscriptionLibrariesSettings settings)
+    {
+        if (settings.UbisoftPlusEnabled && UbisoftPlusProvider.Supports(settings.Region, settings.Language))
+        {
+            yield return ubisoft;
+        }
+        if (settings.LunaEnabled && LunaProvider.Supports(settings.Region, settings.Language))
+        {
+            yield return luna;
+        }
+    }
+
+    private static bool Includes(SubscriptionLibrariesSettings settings, SubscriptionGame game) =>
+        game.ProviderId switch
+        {
+            LunaProvider.ProviderId => settings.LunaEnabled,
+            UbisoftPlusProvider.ProviderId => UbisoftPlusProvider.Includes(
+                settings.UbisoftPlusPlanSelection, game),
+            _ => false
+        };
+
+    private ProviderLibraryReconciler ReconcilerFor(ISubscriptionProvider provider) =>
+        provider == luna ? lunaReconciler : ubisoftReconciler;
+
+    private void RecordProviderError(ISubscriptionProvider provider, Exception exception)
+    {
+        if (provider == luna) settingsViewModel.RecordLunaError(exception);
+        else settingsViewModel.RecordUbisoftError(exception);
     }
 
     public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
@@ -166,9 +203,8 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
     public override IEnumerable<GameMetadata> GetGames(LibraryGetGamesArgs args)
     {
         var settings = CaptureSettings();
-        var ubisoftEnabled = settings.UbisoftPlusEnabled &&
-            UbisoftPlusProvider.Supports(settings.Region, settings.Language);
-        if (!settings.PcGamePassEnabled && !ubisoftEnabled)
+        var providers = AdditionalProviders(settings).ToList();
+        if (!settings.PcGamePassEnabled && providers.Count == 0)
         {
             Logger.Info("No supported subscription provider is enabled.");
             return Array.Empty<GameMetadata>();
@@ -205,20 +241,21 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
             {
                 ScheduleSettingsUpdate(() => settingsViewModel.RecordSyncError(exception));
                 Logger.Error(exception, "Game Pass library synchronization failed.");
-                if (!ubisoftEnabled) throw;
+                if (providers.Count == 0) throw;
             }
         }
-        if (ubisoftEnabled)
+        foreach (var provider in providers)
         {
             try
             {
-                var result = SynchronizeUbisoftAsync(settings, false,
+                var result = SynchronizeProviderAsync(provider, settings, false,
                     settings.RefreshDuringLibraryUpdate, args.CancelToken)
                     .GetAwaiter().GetResult();
                 EnsureSettingsUnchanged(settings);
+                if (provider == luna && !result.IsVerified) continue;
                 metadata.AddRange(result.Games.Where(game =>
                         game.Availability != SubscriptionAvailability.Removed &&
-                        UbisoftPlusProvider.Includes(settings.UbisoftPlusPlanSelection, game))
+                        Includes(settings, game))
                     .Select(game => PlayniteGameMapper.Map(game, DateTimeOffset.UtcNow,
                         result.IsVerified, result.CatalogTimestampUtc)));
             }
@@ -228,9 +265,9 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
             }
             catch (Exception exception)
             {
-                ScheduleSettingsUpdate(() => settingsViewModel.RecordUbisoftError(exception));
-                Logger.Error(exception, "Ubisoft+ catalog synchronization failed.");
-                if (!settings.PcGamePassEnabled) throw;
+                ScheduleSettingsUpdate(() => RecordProviderError(provider, exception));
+                Logger.Error(exception, $"{provider.Name} catalog synchronization failed.");
+                if (!settings.PcGamePassEnabled && providers.Count == 1) throw;
             }
         }
         return metadata;
@@ -239,9 +276,8 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
     public override IEnumerable<Game> ImportGames(LibraryImportGamesArgs args)
     {
         var settings = CaptureSettings();
-        var ubisoftEnabled = settings.UbisoftPlusEnabled &&
-            UbisoftPlusProvider.Supports(settings.Region, settings.Language);
-        if (!settings.PcGamePassEnabled && !ubisoftEnabled)
+        var providers = AdditionalProviders(settings).ToList();
+        if (!settings.PcGamePassEnabled && providers.Count == 0)
         {
             Logger.Info("No supported provider is enabled; library records were left unchanged.");
             return Array.Empty<Game>();
@@ -275,19 +311,19 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
             {
                 ScheduleSettingsUpdate(() => settingsViewModel.RecordSyncError(exception));
                 Logger.Error(exception, "Game Pass library synchronization failed.");
-                if (!ubisoftEnabled) throw;
+                if (providers.Count == 0) throw;
             }
         }
-        if (ubisoftEnabled)
+        foreach (var provider in providers)
         {
             try
             {
-                var result = SynchronizeUbisoftAsync(settings, false,
+                var result = SynchronizeProviderAsync(provider, settings, false,
                     settings.RefreshDuringLibraryUpdate, args.CancelToken)
                     .GetAwaiter().GetResult();
                 EnsureSettingsUnchanged(settings);
-                added.AddRange(providerReconciler.Reconcile(result,
-                    settings.UbisoftPlusPlanSelection, settings.UnavailableGameHandling,
+                added.AddRange(ReconcilerFor(provider).Reconcile(result,
+                    game => Includes(settings, game), settings.UnavailableGameHandling,
                     DateTimeOffset.UtcNow, args.CancelToken));
             }
             catch (OperationCanceledException) when (args.CancelToken.IsCancellationRequested)
@@ -296,9 +332,9 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
             }
             catch (Exception exception)
             {
-                ScheduleSettingsUpdate(() => settingsViewModel.RecordUbisoftError(exception));
-                Logger.Error(exception, "Ubisoft+ catalog synchronization failed.");
-                if (!settings.PcGamePassEnabled) throw;
+                ScheduleSettingsUpdate(() => RecordProviderError(provider, exception));
+                Logger.Error(exception, $"{provider.Name} catalog synchronization failed.");
+                if (!settings.PcGamePassEnabled && providers.Count == 1) throw;
             }
         }
         return added;
@@ -478,18 +514,19 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
         }
     }
 
-    private async Task RefreshUbisoftFromMenuAsync()
+    private async Task RefreshProviderFromMenuAsync(ISubscriptionProvider provider)
     {
         try
         {
-            var message = await RefreshUbisoftAndApplyAsync();
+            var message = await RefreshProviderAndApplyAsync(provider);
             PlayniteApi.Dialogs.ShowMessage(message, "Subscription Libraries");
         }
         catch (Exception exception)
         {
-            Logger.Error(exception, "Ubisoft+ refresh and apply failed.");
+            RecordProviderError(provider, exception);
+            Logger.Error(exception, $"{provider.Name} refresh and apply failed.");
             PlayniteApi.Dialogs.ShowErrorMessage(exception.Message,
-                "Ubisoft+ refresh and apply failed");
+                $"{provider.Name} refresh and apply failed");
         }
     }
 
@@ -588,36 +625,38 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
         return $"Game Pass catalog applied. {added.Count:N0} new entries were imported.";
     }
 
-    internal async Task<string> RefreshUbisoftAndApplyAsync()
+    internal Task<string> RefreshUbisoftAndApplyAsync() => RefreshProviderAndApplyAsync(ubisoft);
+
+    internal Task<string> RefreshLunaAndApplyAsync() => RefreshProviderAndApplyAsync(luna);
+
+    private async Task<string> RefreshProviderAndApplyAsync(ISubscriptionProvider provider)
     {
         if (!settingsViewModel.VerifySettings(out var errors))
         {
             throw new ArgumentException(string.Join(" ", errors));
         }
         var settings = CaptureSettings();
-        if (!settings.UbisoftPlusEnabled ||
-            !UbisoftPlusProvider.Supports(settings.Region, settings.Language))
+        if (!AdditionalProviders(settings).Contains(provider))
         {
-            throw new InvalidOperationException(
-                "Enable Ubisoft+ while using the verified US / en-US catalog.");
+            throw new InvalidOperationException($"Enable {provider.Name} with US / en-US selected.");
         }
 
-        var result = await SynchronizeUbisoftAsync(settings, true, true, CancellationToken.None);
+        var reconciler = ReconcilerFor(provider);
+        var result = await SynchronizeProviderAsync(provider, settings, true, true, CancellationToken.None);
         EnsureSettingsUnchanged(settings);
         if (!result.IsVerified)
         {
             throw new InvalidOperationException(
-                "Ubisoft's catalog could not be verified. The previous cache remains available, " +
-                "but no library changes were applied. " + result.Warning);
+                $"Could not verify {provider.Name}. Library changes were skipped. {result.Warning}");
         }
 
-        settingsViewModel.RecordUbisoftSyncResult(result, settings);
+        RecordProviderResult(provider, result, settings);
         var preview = (settingsViewModel.IsEditing
             ? "Applying will also save the current settings, even if you later cancel this settings dialog.\n\n"
-            : string.Empty) + providerReconciler.Preview(result,
-            settings.UbisoftPlusPlanSelection, settings.UnavailableGameHandling);
+            : string.Empty) + reconciler.Preview(result,
+            game => Includes(settings, game), settings.UnavailableGameHandling);
         if (PlayniteApi.Dialogs.ShowMessage(preview,
-                "Ubisoft+ - Refresh and Apply", MessageBoxButton.YesNo,
+                $"{provider.Name} - Refresh and Apply", MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return "Catalog refreshed; Playnite library changes were canceled.";
@@ -625,10 +664,10 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
 
         EnsureSettingsUnchanged(settings);
         settingsViewModel.CommitAppliedSettings();
-        var added = providerReconciler.Reconcile(result,
-            settings.UbisoftPlusPlanSelection, settings.UnavailableGameHandling,
+        var added = reconciler.Reconcile(result,
+            game => Includes(settings, game), settings.UnavailableGameHandling,
             DateTimeOffset.UtcNow, CancellationToken.None);
-        return $"Ubisoft+ PC catalog applied. {added.Count:N0} new entries were imported.";
+        return $"{provider.Name} catalog applied. {added.Count:N0} new entries were imported.";
     }
 
     private async Task<SubscriptionSyncResult> SynchronizeAsync(
@@ -703,40 +742,40 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
         }
     }
 
-    private async Task<SubscriptionSyncResult> SynchronizeUbisoftAsync(
+    private async Task<SubscriptionSyncResult> SynchronizeProviderAsync(
+        ISubscriptionProvider provider,
         SubscriptionLibrariesSettings settings,
         bool forceRefresh,
         bool refreshFromNetwork,
         CancellationToken cancellationToken)
     {
-        if (!settings.UbisoftPlusEnabled ||
-            !UbisoftPlusProvider.Supports(settings.Region, settings.Language))
-        {
-            throw new InvalidOperationException(
-                "Ubisoft+ PC is available only for the verified US / en-US catalog.");
-        }
-
         await synchronizationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var provider = new UbisoftPlusProvider(httpClientService);
             var result = await syncService.SynchronizeAsync(provider,
                 new SubscriptionSyncOptions
                 {
                     Region = settings.Region,
                     Language = settings.Language,
                     CacheLifetime = TimeSpan.FromHours(settings.CacheDurationHours),
-                    CatalogConfigurationKey = "ubisoft-plus-pc-us-en-US-v1",
+                    CatalogConfigurationKey = provider.Id + "-us-en-US-v1",
                     ForceRefresh = forceRefresh,
                     RefreshFromNetwork = refreshFromNetwork
                 }, cancellationToken).ConfigureAwait(false);
-            ScheduleSettingsUpdate(() => settingsViewModel.RecordUbisoftSyncResult(result, settings));
+            ScheduleSettingsUpdate(() => RecordProviderResult(provider, result, settings));
             return result;
         }
         finally
         {
             synchronizationLock.Release();
         }
+    }
+
+    private void RecordProviderResult(ISubscriptionProvider provider, SubscriptionSyncResult result,
+        SubscriptionLibrariesSettings settings)
+    {
+        if (provider == luna) settingsViewModel.RecordLunaSyncResult(result);
+        else settingsViewModel.RecordUbisoftSyncResult(result, settings);
     }
 
     private SubscriptionLibrariesSettings CaptureSettings()
@@ -762,6 +801,7 @@ public sealed class SubscriptionLibrariesPlugin : LibraryPlugin
     private static bool SameOperationSettings(
         SubscriptionLibrariesSettings left, SubscriptionLibrariesSettings right) =>
         left.PcGamePassEnabled == right.PcGamePassEnabled &&
+        left.LunaEnabled == right.LunaEnabled &&
         left.UbisoftPlusEnabled == right.UbisoftPlusEnabled &&
         left.UbisoftPlusPlanSelection == right.UbisoftPlusPlanSelection &&
         left.GamePassCatalogSelection == right.GamePassCatalogSelection &&

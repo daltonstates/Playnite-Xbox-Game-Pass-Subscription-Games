@@ -8,6 +8,7 @@ using System.Windows.Input;
 using Playnite.SDK;
 using Playnite.SDK.Data;
 using SubscriptionLibraries.Core.Models;
+using SubscriptionLibraries.Core.Providers;
 using SubscriptionLibraries.Core.Providers.GamePass;
 using SubscriptionLibraries.Core.Providers.UbisoftPlus;
 using SubscriptionLibraries.Core.Services;
@@ -23,8 +24,12 @@ public enum GamePassInstallApp
 public sealed class SubscriptionLibrariesSettings : ObservableObject
 {
     private bool pcGamePassEnabled = true;
+    private bool lunaEnabled;
     private bool ubisoftPlusEnabled;
     private UbisoftPlusPlanSelection ubisoftPlusPlanSelection = UbisoftPlusPlanSelection.Premium;
+    private DateTime? lastLunaSynchronizationUtc;
+    private int lastLunaGameCount;
+    private string? lastLunaError;
     private DateTime? lastUbisoftSynchronizationUtc;
     private int lastUbisoftGameCount;
     private string? lastUbisoftError;
@@ -77,6 +82,12 @@ public sealed class SubscriptionLibrariesSettings : ObservableObject
         set => SetValue(ref pcGamePassEnabled, value);
     }
 
+    public bool LunaEnabled
+    {
+        get => lunaEnabled;
+        set => SetValue(ref lunaEnabled, value);
+    }
+
     public bool UbisoftPlusEnabled
     {
         get => ubisoftPlusEnabled;
@@ -89,6 +100,18 @@ public sealed class SubscriptionLibrariesSettings : ObservableObject
         set => SetValue(ref ubisoftPlusPlanSelection, value);
     }
 
+    public DateTime? LastLunaSynchronizationUtc
+    {
+        get => lastLunaSynchronizationUtc;
+        set => SetValue(ref lastLunaSynchronizationUtc, value);
+    }
+
+    public int LastLunaGameCount
+    {
+        get => lastLunaGameCount;
+        set => SetValue(ref lastLunaGameCount, value);
+    }
+
     public DateTime? LastUbisoftSynchronizationUtc
     {
         get => lastUbisoftSynchronizationUtc;
@@ -99,6 +122,12 @@ public sealed class SubscriptionLibrariesSettings : ObservableObject
     {
         get => lastUbisoftGameCount;
         set => SetValue(ref lastUbisoftGameCount, value);
+    }
+
+    public string? LastLunaError
+    {
+        get => lastLunaError;
+        set => SetValue(ref lastLunaError, value);
     }
 
     public string? LastUbisoftError
@@ -338,6 +367,7 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
     private bool isRefreshing;
     private bool isEditing;
     private string? refreshStatus;
+    private string? lunaRefreshStatus;
     private string? ubisoftRefreshStatus;
 
     public SubscriptionLibrariesSettingsViewModel(SubscriptionLibrariesPlugin plugin)
@@ -349,6 +379,9 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
         settings.PropertyChanged += OnSettingsPropertyChanged;
         RefreshNowCommand = new RelayCommand(
             async () => await RefreshNowAsync().ConfigureAwait(true),
+            () => !IsRefreshing);
+        RefreshLunaNowCommand = new RelayCommand(
+            async () => await RefreshLunaNowAsync().ConfigureAwait(true),
             () => !IsRefreshing);
         RefreshUbisoftNowCommand = new RelayCommand(
             async () => await RefreshUbisoftNowAsync().ConfigureAwait(true),
@@ -441,11 +474,28 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
     };
 
     public ICommand RefreshNowCommand { get; }
+    public ICommand RefreshLunaNowCommand { get; }
     public ICommand RefreshUbisoftNowCommand { get; }
 
     public Visibility UbisoftPlusRegionVisibility =>
         UbisoftPlusProvider.Supports(Settings.Region, Settings.Language)
             ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility LunaRegionVisibility =>
+        LunaProvider.Supports(Settings.Region, Settings.Language)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    public string LunaSynchronizationDisplay =>
+        Settings.LastLunaSynchronizationUtc is DateTime utc
+            ? $"{Settings.LastLunaGameCount:N0} games; verified " +
+              DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("g")
+            : "No catalog checked yet";
+
+    public string? LunaRefreshStatus
+    {
+        get => lunaRefreshStatus;
+        private set => SetValue(ref lunaRefreshStatus, value);
+    }
 
     public string UbisoftSynchronizationDisplay =>
         Settings.LastUbisoftSynchronizationUtc is DateTime utc
@@ -720,6 +770,30 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
         RaiseStatusProperties();
     }
 
+    internal void RecordLunaSyncResult(SubscriptionSyncResult result)
+    {
+        Settings.LastLunaGameCount = result.Games.Count(game =>
+            game.Availability != SubscriptionAvailability.Removed);
+        if (result.Source == SubscriptionCatalogSource.Live)
+        {
+            Settings.LastLunaSynchronizationUtc = result.CatalogTimestampUtc.UtcDateTime;
+            Settings.LastLunaError = null;
+        }
+        if (!string.IsNullOrWhiteSpace(result.Warning))
+        {
+            Settings.LastLunaError = result.Warning;
+        }
+        if (!isEditing) plugin.SavePluginSettings(Settings);
+        RaiseStatusProperties();
+    }
+
+    internal void RecordLunaError(Exception exception)
+    {
+        Settings.LastLunaError = exception.Message;
+        if (!isEditing) plugin.SavePluginSettings(Settings);
+        RaiseStatusProperties();
+    }
+
     internal void RecordUbisoftSyncResult(
         SubscriptionSyncResult result, SubscriptionLibrariesSettings viewSettings)
     {
@@ -768,6 +842,27 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
         }
     }
 
+    private async Task RefreshLunaNowAsync()
+    {
+        IsRefreshing = true;
+        LunaRefreshStatus = "Refreshing Amazon Luna and preparing a library preview...";
+        try
+        {
+            LunaRefreshStatus = await plugin.RefreshLunaAndApplyAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            RecordLunaError(exception);
+            LunaRefreshStatus = $"Refresh failed: {exception.Message}";
+            plugin.PlayniteApi.Dialogs.ShowErrorMessage(
+                exception.Message, "Amazon Luna refresh and apply failed");
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
     private async Task RefreshUbisoftNowAsync()
     {
         IsRefreshing = true;
@@ -796,6 +891,7 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
         OnPropertyChanged(nameof(LastSynchronizationErrorDisplay));
         OnPropertyChanged(nameof(CatalogVerificationDisplay));
         OnPropertyChanged(nameof(LastDiagnosticsDisplay));
+        OnPropertyChanged(nameof(LunaSynchronizationDisplay));
         OnPropertyChanged(nameof(UbisoftSynchronizationDisplay));
         OnPropertyChanged(nameof(UbisoftErrorDisplay));
     }
@@ -813,6 +909,7 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
             args.PropertyName == nameof(SubscriptionLibrariesSettings.Language))
         {
             OnPropertyChanged(nameof(UbisoftPlusRegionVisibility));
+            OnPropertyChanged(nameof(LunaRegionVisibility));
         }
     }
 
@@ -821,6 +918,7 @@ public sealed class SubscriptionLibrariesSettingsViewModel : ObservableObject, I
         OnPropertyChanged(nameof(ConsoleGenerationEnabled));
         OnPropertyChanged(nameof(SelectionGuidance));
         OnPropertyChanged(nameof(UbisoftPlusRegionVisibility));
+        OnPropertyChanged(nameof(LunaRegionVisibility));
     }
 
     private static void RepairDefaults(SubscriptionLibrariesSettings value)
