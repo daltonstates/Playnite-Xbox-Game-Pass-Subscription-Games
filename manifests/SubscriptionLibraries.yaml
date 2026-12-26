@@ -1,0 +1,21 @@
+AddonId: SubscriptionLibraries_fa24a220-5ac0-440b-a816-30186a40c1a6
+Type: GameLibrary
+Name: Subscription Libraries
+Author: Subscription Libraries contributors
+ShortDescription: Browse Game Pass, Ubisoft+ PC and Amazon Luna games in Playnite.
+Description: |
+  Choose a plan and platform to browse Game Pass games alongside your own library.
+  In US English, you can also add Ubisoft+ PC games and Amazon Luna cloud listings.
+  Preview catalog changes before applying them. Open PC store pages with Install
+  or use Play to open a Luna game in your browser. Amazon checks access there.
+Tags:
+  - Game Pass
+  - Xbox
+  - Ubisoft+
+  - Amazon Luna
+  - Cloud gaming
+SourceUrl: https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games
+InstallerManifestUrl: https://raw.githubusercontent.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/main/manifests/installer.yaml
+Links:
+  Releases: https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/releases
+  Issues: https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/issues

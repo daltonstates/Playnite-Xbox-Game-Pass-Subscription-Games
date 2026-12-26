@@ -127,6 +127,17 @@ To create an installable `.pext`, use PowerShell and Playnite's `Toolbox.exe`:
 
 The package is written under `artifacts/`. You can omit `-ToolboxPath` if Playnite is installed in a standard location. For development, build Debug, add `SubscriptionLibraries/bin/Debug/net462` in Playnite's **Settings > For developers**, and restart Playnite after rebuilding the plugin.
 
+### Playnite add-on listing and updates
+
+The [listing manifest](manifests/SubscriptionLibraries.yaml) is ready for review when [Playnite accepts submissions](https://github.com/JosefNemec/PlayniteAddonDatabase#readme). The [installer manifest](manifests/installer.yaml) links each version to a GitHub release. Keep the extension ID stable so existing installations retain their settings.
+
+For each release, match the project version to `extension.yaml`, then build and test the package. Add the newest package first in the installer manifest, including the required SDK version and release date. After publishing, verify both public URLs with Playnite Toolbox from the repository root.
+
+```powershell
+& $ToolboxPath verify Installer (Resolve-Path .\manifests\installer.yaml).Path
+& $ToolboxPath verify Addon (Resolve-Path .\manifests\SubscriptionLibraries.yaml).Path
+```
+
 ### Catalog diagnostic tool
 
 The standalone tool inspects the live catalog without Playnite:

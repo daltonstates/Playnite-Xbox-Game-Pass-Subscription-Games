@@ -1,0 +1,15 @@
+AddonId: SubscriptionLibraries_fa24a220-5ac0-440b-a816-30186a40c1a6
+Packages:
+  - Version: 1.5.0
+    RequiredApiVersion: 6.17.0
+    ReleaseDate: 2026-12-26
+    PackageUrl: https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/releases/download/v1.5.0/SubscriptionLibraries-1.5.0.pext
+    Changelog:
+      - Browse public Amazon Luna cloud games in the US with en-US selected.
+      - Open a game's Luna page in your browser with Play.
+  - Version: 1.4.0
+    RequiredApiVersion: 6.17.0
+    ReleaseDate: 2026-10-05
+    PackageUrl: https://github.com/daltonstates/Playnite-Xbox-Game-Pass-Subscription-Games/releases/download/v1.4.0/SubscriptionLibraries-1.4.0.pext
+    Changelog:
+      - Added Ubisoft+ PC catalogs for US English and improved PC install actions.

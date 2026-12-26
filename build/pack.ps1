@@ -56,6 +56,13 @@ foreach ($fileName in $packageFiles) {
     Copy-Item -LiteralPath $sourcePath -Destination $stagingFullPath
 }
 
+$manifestVersion = (Select-String -LiteralPath (Join-Path $stagingFullPath 'extension.yaml') -Pattern '^Version:\s*(\d+\.\d+\.\d+)\s*$').Matches.Groups[1].Value
+$pluginPath = Join-Path $stagingFullPath 'SubscriptionLibraries.dll'
+$assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName($pluginPath).Version.ToString(3)
+if ($assemblyVersion -ne $manifestVersion) {
+    throw "Assembly version $assemblyVersion differs from extension.yaml version $manifestVersion."
+}
+
 if ([string]::IsNullOrWhiteSpace($ToolboxPath)) {
     $toolboxCandidates = @(
         (Join-Path $env:LOCALAPPDATA 'Playnite\Toolbox.exe'),
